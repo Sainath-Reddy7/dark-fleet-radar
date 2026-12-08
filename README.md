@@ -118,7 +118,7 @@ mongod &   # or the course container
 
 | Milestone | Date | Scope |
 |---|---|---|
-| Zeroth review | Dec 15–19 | proposal deck (docs/PROPOSAL.md) ✅ drafted |
+| Zeroth review | Dec 15–19 | proposal deck ✅ built: `docs/proposal-deck.pptx` (source: docs/PROPOSAL.md, generator: `node tools/make_zeroth_deck.js`) |
 | Data & pipeline check | Dec 28–Jan 10 | day+week data in HDFS, MR clean + first aggregates |
 | Mid-review | Jan 25–30 | architecture, literature, preprocessing + detectors done |
 | Final demo & report | Mar 1–15 | ML comparison, GraphX, streaming demo, 10–15 page report |
