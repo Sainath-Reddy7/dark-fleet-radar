@@ -38,3 +38,4 @@ metastore_db/
 *.log
 derby.log
 checkpoint/
+refs/
