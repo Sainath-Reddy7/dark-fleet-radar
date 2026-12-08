@@ -106,17 +106,8 @@ function unitBadge(slide, x, y, label, color) {
   const s = pres.addSlide();
   lightBase(s, "1 · Problem statement", "Ships that switch off their transponders");
 
-  const facts = [
-    ["1,000+", "vessels estimated in the IMO-tracked dark fleet (2026)"],
-    ["2026", "dozens of shadow-fleet tankers sanctioned by the EU; US SHADOW Fleet Sanctions Act (S.2904) introduced"],
-    ["Manual", "detection today: analysts eyeballing tracks; no scalable open pipeline"],
-  ];
-  facts.forEach((f, i) => {
-    const y = 1.42 + i * 1.02;
-    card(s, 0.55, y, 4.25, 0.9, TEAL_TINT);
-    s.addText(f[0], { x: 0.75, y: y + 0.08, w: 1.15, h: 0.74, fontFace: HEAD, fontSize: f[0].length > 6 ? 12 : 20, bold: true, color: TEAL, valign: "middle", margin: 0 });
-    s.addText(f[1], { x: 1.95, y: y + 0.08, w: 2.7, h: 0.74, fontFace: BODY, fontSize: 10, color: INK, valign: "middle", margin: 0 });
-  });
+  // left: the problem as a picture - real coastlines, ports, and a dark-ship event
+  s.addImage({ path: "docs/assets/problem-map.png", x: 0.55, y: 1.42, w: 4.15, h: 3.08 });
 
   s.addText("Research questions (testable)", { x: 5.15, y: 1.42, w: 4.3, h: 0.3, fontFace: BODY, fontSize: 12, bold: true, color: NAVY, margin: 0 });
   const rqs = [
@@ -125,9 +116,23 @@ function unitBadge(slide, x, y, label, color) {
     "RQ3  Can a streaming replay flag a silent vessel within 30 s, and does PageRank expose the ports the trade network depends on most?",
   ];
   rqs.forEach((q, i) => {
-    const y = 1.78 + i * 1.06;
-    card(s, 5.15, y, 4.3, 0.94, "F6F7F9", "D8DEE2");
-    s.addText(q, { x: 5.35, y: y + 0.06, w: 3.95, h: 0.82, fontFace: BODY, fontSize: 9.8, color: INK, valign: "middle", margin: 0 });
+    const y = 1.74 + i * 0.98;
+    card(s, 5.15, y, 4.3, 0.92, "F6F7F9", "D8DEE2");
+    s.addText(q, { x: 5.35, y: y + 0.05, w: 3.95, h: 0.82, fontFace: BODY, fontSize: 9.8, color: INK, valign: "middle", margin: 0 });
+  });
+
+  const facts = [
+    ["1,000+", "vessels in the IMO-tracked dark fleet (2026)"],
+    ["2026", "EU sanctions + US SHADOW Fleet Sanctions Act (S.2904)"],
+    ["Manual", "analyst-first detection; no scalable open pipeline"],
+  ];
+  facts.forEach((f, i) => {
+    const x = 0.55 + i * 3.0;
+    card(s, x, 4.72, 2.85, 0.5, TEAL_TINT);
+    s.addText([
+      { text: f[0] + "  ", options: { bold: true, color: TEAL, fontSize: 10.5 } },
+      { text: f[1], options: { color: INK, fontSize: 8.6 } },
+    ], { x: x + 0.14, y: 4.74, w: 2.6, h: 0.46, fontFace: BODY, valign: "middle", margin: 0 });
   });
   s.addNotes("Keep the geopolitical hook short; spend the time on why the three questions are testable: deterministic gap labels, baselines, latency target.");
 }
@@ -211,50 +216,10 @@ function unitBadge(slide, x, y, label, color) {
   const s = pres.addSlide();
   lightBase(s, "4 · Planned pipeline", "Lambda architecture: batch truth, speed alarms");
 
-  const laneY = { batch: 1.5, speed: 2.98, serve: 4.28 };
-  const box = (x, y, w, h, txt, fill, fg, sub) => {
-    card(s, x, y, w, h, fill);
-    s.addText(sub ? [
-      { text: txt + "\n", options: { bold: true, fontSize: 9.5, color: fg } },
-      { text: sub, options: { fontSize: 7.8, color: fg === WHITE ? "B9CFDD" : MUTED } },
-    ] : txt, { x: x + 0.06, y: y + 0.03, w: w - 0.12, h: h - 0.06, fontFace: BODY, fontSize: 9.5, bold: !sub, color: fg, valign: "middle", align: "center", margin: 0 });
-  };
-  const arrow = (x, y, w) => s.addShape("line", { x, y, w, h: 0, line: { color: "9AA7AE", width: 1.5, endArrowType: "triangle" } });
-
-  s.addText("BATCH LAYER", { x: 0.55, y: laneY.batch - 0.31, w: 3, h: 0.25, fontFace: BODY, fontSize: 9, bold: true, color: MUTED, charSpacing: 2, margin: 0 });
-  box(0.55, laneY.batch, 1.28, 1.06, "DMA zips", TEAL_TINT, INK, "S3 download");
-  arrow(1.87, laneY.batch + 0.53, 0.3);
-  box(2.2, laneY.batch, 1.5, 1.06, "HDFS", "DDE8EA", INK, "/darkfleet/raw");
-  arrow(3.73, laneY.batch + 0.53, 0.3);
-  box(4.06, laneY.batch, 1.62, 1.06, "MapReduce clean", "CFE0E4", INK, "mapper-combiner-\npartitioner-sort");
-  arrow(5.72, laneY.batch + 0.53, 0.3);
-  box(6.05, laneY.batch, 1.55, 1.06, "RDD detectors", "CFE0E4", INK, "gap-loiter-speed");
-  arrow(7.65, laneY.batch + 0.53, 0.3);
-  box(7.98, laneY.batch, 1.48, 1.06, "SQL + MLlib", "CFE0E4", INK, "windows-SVM-LR");
-
-  s.addText("SPEED LAYER", { x: 0.55, y: laneY.speed - 0.31, w: 3, h: 0.25, fontFace: BODY, fontSize: 9, bold: true, color: RED, charSpacing: 2, margin: 0 });
-  box(0.55, laneY.speed, 1.9, 1.0, "Replay server", "FBEBEB", INK, "socket - real day");
-  arrow(2.5, laneY.speed + 0.5, 0.3);
-  box(2.84, laneY.speed, 2.1, 1.0, "Spark Streaming", "F6DADA", INK, "stateful - checkpoint");
-  arrow(5.0, laneY.speed + 0.5, 0.3);
-  box(5.34, laneY.speed, 2.2, 1.0, "DARK-SHIP ALERT", RED, WHITE, "< 30 s from silence");
-
-  s.addText("SERVING LAYER", { x: 0.55, y: laneY.serve - 0.31, w: 3, h: 0.25, fontFace: BODY, fontSize: 9, bold: true, color: MUTED, charSpacing: 2, margin: 0 });
-  box(0.55, laneY.serve, 2.4, 0.92, "MongoDB", "DDE8EA", INK, "dossiers - 2dsphere geo");
-  arrow(3.0, laneY.serve + 0.46, 0.3);
-  box(3.34, laneY.serve, 2.2, 0.92, "GraphX", "CFE0E4", INK, "PageRank - components");
-  arrow(5.59, laneY.serve + 0.46, 0.3);
-  box(5.93, laneY.serve, 2.0, 0.92, "Alerts + reports", "F6F7F9", INK, "demo assets");
-
-  // unit badges along the top right
-  unitBadge(s, 8.1, 0.42, "U1", NAVY);
-  unitBadge(s, 8.5, 0.42, "U2", TEAL);
-  unitBadge(s, 8.9, 0.42, "U3", "3A7CA5");
-  unitBadge(s, 9.3, 0.42, "U4", "5B8C5A");
-  s.addText("every stage maps to a syllabus unit", { x: 7.4, y: 0.86, w: 2.3, h: 0.2, fontFace: BODY, fontSize: 7.5, color: MUTED, align: "right", margin: 0 });
-
-  // cross-layer flows
-  s.addShape("line", { x: 8.72, y: laneY.batch + 1.06, w: 0, h: laneY.speed - laneY.batch - 1.06 + 0.5 - 1.06, line: { color: "C3CDD2", width: 1, dashType: "dash" } });
+  s.addImage({ path: "docs/assets/architecture.png", x: 0.68, y: 1.45, w: 8.64, h: 3.70 });
+  s.addText("Batch: HDFS -> MapReduce (U1) -> RDD detectors (U2) -> Spark SQL + MLlib (U3) -> GraphX (U4).  Speed: replay -> Spark Streaming -> dark-ship alert (U4).  Serving: MongoDB (U4).  Generator: tools/make_architecture_diagram.py", {
+    x: 0.68, y: 5.2, w: 8.64, h: 0.26, fontFace: BODY, fontSize: 8.3, color: MUTED, margin: 0,
+  });
   s.addNotes("Walk left to right: raw truth computed in batch (recomputable), alarms in the speed layer (latency), Mongo serves both. GraphX fed by batch port calls. Same job in MR vs RDD vs DataFrame powers the benchmark study.");
 }
 

@@ -17,6 +17,9 @@ tools/package.json
 tools/package-lock.json
 tmp/
 
+# Auxiliary map data (script re-downloads if missing)
+docs/assets/*.geojson
+
 # Python
 __pycache__/
 *.pyc
