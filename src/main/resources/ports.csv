@@ -1,0 +1,16 @@
+id,name,port_lat,port_lon,radius_km,chokepoint
+1,Copenhagen,55.7053,12.5920,5,false
+2,Aarhus,56.2039,10.2117,5,false
+3,Fredericia,55.5657,9.7527,5,false
+4,Aalborg,57.0488,9.9218,5,false
+5,Kolding,55.4904,9.4721,5,false
+6,Esbjerg,55.4675,8.4519,5,false
+7,Rostock,54.0966,12.0992,5,false
+8,Gdansk,54.4034,18.6636,6,false
+9,Gothenburg,57.7089,11.9746,6,false
+10,Trelleborg,55.3747,13.1570,4,false
+11,Gedser,54.5761,11.9317,3,false
+12,Kalundborg,55.6794,11.0897,4,false
+13,Skagen-Chokepoint,57.7208,10.5836,15,true
+14,Kattegat-South,56.2500,11.3000,20,true
+15,Bornholm-Gap,55.1000,15.0000,25,true

@@ -1,0 +1,31 @@
+# Never commit raw AIS data (course rule: no raw data in Git)
+data/
+*.zip
+*.csv.gz
+
+# Build artifacts
+target/
+project/target/
+project/project/
+*.class
+*.jar
+!lib/*.jar
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Spark / Hadoop local logs
+spark-warehouse/
+metastore_db/
+*.log
+derby.log
+checkpoint/
