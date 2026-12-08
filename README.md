@@ -59,6 +59,7 @@ src/main/scala/   dk.darkfleet         Spark pipeline (Units 2-4)
 src/main/resources/ports.csv           Baltic port geofences + choke points
 data/                                  gitignored - raw & sample data
 docs/                                  architecture + proposal
+docs/assets/                           figures: problem map, architecture, detection-cases sheet
 ```
 
 ## Quickstart
