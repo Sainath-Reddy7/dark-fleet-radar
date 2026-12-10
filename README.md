@@ -70,8 +70,8 @@ docs/assets/                           figures: problem map, architecture, detec
 
 ### 1. Download a sample day (~0.6 GB)
 ```bash
-python scripts/download_ais.py --mode sample --date 2025-06-15
-python scripts/make_sample.py --zip data/raw/aisdk-2025-06-15.zip --rows 200000
+python scripts/download_ais.py --mode sample --date 2025-01-15
+python scripts/make_sample.py --zip data/raw/aisdk-2025-01-15.zip --rows 200000
 ```
 
 ### 2. Local end-to-end run (no cluster needed)

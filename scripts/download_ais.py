@@ -13,8 +13,8 @@ Verified facts (2026-12-08):
 
 Usage:
   python download_ais.py --list 2025                      # list available files
-  python download_ais.py --mode sample --date 2025-06-15  # one day (~0.6 GB)
-  python download_ais.py --mode week   --date 2025-06-15  # 7 days
+  python download_ais.py --mode sample --date 2025-01-15  # one day (~0.6 GB)
+  python download_ais.py --mode week   --date 2025-01-15  # 7 days
   python download_ais.py --mode month  --date 2024-01     # one monthly zip (~17 GB)
 """
 import argparse
