@@ -39,3 +39,6 @@ metastore_db/
 derby.log
 checkpoint/
 refs/
+
+# Word lock files
+~\$*
