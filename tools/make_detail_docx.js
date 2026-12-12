@@ -115,6 +115,8 @@ const doc = new Document({
       p([t("Everything our pipeline does reduces to telling four behaviour patterns apart in time-ordered position reports. Figure 2 shows them side by side; the subsections below give the detection logic and a worked numeric example for each, exactly as implemented in our Scala detector classes.")]),
       ...figure("docs/assets/cases-diagram.png", 580, 439,
         "Figure 2. The four cases as the pipeline sees them. Dots are received AIS position reports."),
+      ...figure("docs/assets/cases-diagram.gif", 520, 390,
+        "Figure 2b. The same four cases, animated (best viewed in Word 365 or PowerPoint): healthy cruise, AIS blackout with the red ripple, rendezvous loiter, impossible jump.", "gif"),
       h2("2.1  Case 1 - normal traffic (the baseline)"),
       p([t("A healthy vessel pings every 2 to 30 seconds depending on speed, her position advances consistently with her reported speed, and she moves between ports on sensible routes. No detector fires. This case matters scientifically: everything we call an anomaly is defined by its distance from this baseline, and the rule-only detector "), t("is", { italics: true }), t(" the formal description of it.")]),
       h2("2.2  Case 2 - the dark gap (DarkGapDetector)"),
