@@ -119,7 +119,7 @@ mongod &   # or the course container
 
 | Milestone | Date | Scope |
 |---|---|---|
-| Zeroth review | Dec 15–19 | proposal deck ✅ built: `docs/proposal-deck.pptx` (source: docs/PROPOSAL.md, generator: `node tools/make_zeroth_deck.js`) |
+| Zeroth review | Dec 15–19 | proposal ✅ finalised by the team: `docs/BDA_PROJECTPROPOSAL.docx` (figures + animated GIFs embedded) |
 | Data & pipeline check | Dec 28–Jan 10 | day+week data in HDFS, MR clean + first aggregates |
 | Mid-review | Jan 25–30 | architecture, literature, preprocessing + detectors done |
 | Final demo & report | Mar 1–15 | ML comparison, GraphX, streaming demo, 10–15 page report |
@@ -128,13 +128,13 @@ mongod &   # or the course container
 
 | Name | Roll no | Responsibility |
 |---|---|---|
-| Butthukuri Sanaith Reddy | _(add)_ | ingestion, HDFS/MapReduce, repo lead |
-| _(teammate)_ | _(add)_ | Spark SQL + MLlib |
-| _(teammate)_ | _(add)_ | streaming + MongoDB |
-| _(teammate)_ | _(add)_ | GraphX + benchmarks + report |
+| B Sainath Reddy | CB.SC.U4AIE24309 | ingestion, HDFS/MapReduce, repo lead |
+| S Nikhil | CB.SC.U4AIE24351 | Spark SQL + MLlib |
+| Adithya U K | CB.SC.U4AIE24302 | streaming + MongoDB |
+| Indraneel R | CB.SC.U4AIE24323 | GraphX + benchmarks + report |
 
 ## Citations
 
 - Danish Maritime Authority, historical AIS data (aisdata.ais.dk), accessed Dec 2026.
 - Apache Spark, Hadoop, MongoDB documentation.
-- IMO / press reporting on dark fleets for the problem statement (see docs/PROPOSAL.md).
+- IMO / press reporting on dark fleets for the problem statement (see docs/BDA_PROJECTPROPOSAL.docx).
