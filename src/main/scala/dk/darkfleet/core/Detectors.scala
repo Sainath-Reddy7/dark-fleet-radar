@@ -1,6 +1,6 @@
 package dk.darkfleet.core
 
-import dk.darkfleet.Ais
+import dk.darkfleet.{Ais, AisPing}
 
 /**
  * THE flagship detector: a vessel that was underway and then goes silent for

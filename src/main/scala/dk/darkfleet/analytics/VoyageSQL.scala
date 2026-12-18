@@ -37,9 +37,9 @@ object VoyageSQL {
       .withColumn("next_ts",  lead("ts", 1).over(byVessel))
       .withColumn("next_lat", lead("lat", 1).over(byVessel))
       .withColumn("next_lon", lead("lon", 1).over(byVessel))
-      .withColumn("step_km", distUdf($"lat", $"lon", $"next_lat", $"next_lon"))
-      .withColumn("gap_h", ($"next_ts" - $"ts") / lit(3600.0))
-      .withColumn("implied_kn", when($"gap_h" > 0, $"step_km" / lit(1.852) / $"gap_h"))
+      .withColumn("step_km", distUdf(col("lat"), col("lon"), col("next_lat"), col("next_lon")))
+      .withColumn("gap_h", (col("next_ts") - col("ts")) / lit(3600.0))
+      .withColumn("implied_kn", when(col("gap_h") > 0, col("step_km") / lit(1.852) / col("gap_h")))
   }
 
   /** Port calls: a ping inside port radius, preceded by a ping outside it. */
@@ -50,8 +50,8 @@ object VoyageSQL {
     val distUdf = udf((a: Double, b: Double, c: Double, d: Double) =>
       dk.darkfleet.Ais.haversineKm(a, b, c, d))
     val near = tracks.crossJoin(ports)
-      .withColumn("port_dist_km", distUdf($"lat", $"lon", $"port_lat", $"port_lon"))
-      .where($"port_dist_km" <= ports("radius_km"))
+      .withColumn("port_dist_km", distUdf(col("lat"), col("lon"), col("port_lat"), col("port_lon")))
+      .where(col("port_dist_km") <= ports("radius_km"))
     near.select("mmsi", "ts", "port_id", "port_name", "port_dist_km")
   }
 

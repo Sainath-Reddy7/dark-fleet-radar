@@ -54,7 +54,7 @@ object Ais {
         navStatus = f(5), mobileType = f(1),
         shipType = field(f, 13), name = field(f, 12),
         imo = field(f, 10),
-        draught = field(f, 18).flatMap(toDouble).getOrElse(Double.NaN),
+        draught = toDouble(field(f, 18)).getOrElse(Double.NaN),
         destination = field(f, 19)))
     } catch { case _: Exception => None }
   }

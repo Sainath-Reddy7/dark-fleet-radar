@@ -5,6 +5,7 @@ import org.apache.spark.ml.classification.{LogisticRegression, LinearSVC}
 import org.apache.spark.ml.evaluation.BinaryClassificationEvaluator
 import org.apache.spark.ml.feature.VectorAssembler
 import org.apache.spark.sql.DataFrame
+import org.apache.spark.sql.functions.col
 
 /**
  * Unit 3 MLlib: suspicious-vessel classification.
@@ -46,9 +47,9 @@ object SuspicionModel {
       val auc = new BinaryClassificationEvaluator()
         .setLabelCol("label").setRawPredictionCol("rawPrediction")
         .evaluate(pred)
-      val tp = pred.where($"label" === 1.0 && $"prediction" === 1.0).count().toDouble
-      val fp = pred.where($"label" === 0.0 && $"prediction" === 1.0).count().toDouble
-      val fn = pred.where($"label" === 1.0 && $"prediction" === 0.0).count().toDouble
+      val tp = pred.where(col("label") === 1.0 && col("prediction") === 1.0).count().toDouble
+      val fp = pred.where(col("label") === 0.0 && col("prediction") === 1.0).count().toDouble
+      val fn = pred.where(col("label") === 1.0 && col("prediction") === 0.0).count().toDouble
       val precision = if (tp + fp > 0) tp / (tp + fp) else 0.0
       val recall = if (tp + fn > 0) tp / (tp + fn) else 0.0
       (name, auc, precision, recall)

@@ -26,7 +26,7 @@ object TradeGraph {
     // vertex property = human-readable label, filled by caller via ports table
     val vertices: RDD[(VertexId, String)] =
       voyages.sparkSession.sparkContext.emptyRDD[(VertexId, String)]
-    Graph(vertices, edges, defaultValue = "")
+    Graph(vertices, edges, "")
   }
 
   def withPortNames(graph: Graph[String, Int], ports: Seq[(Long, String)]): Graph[String, Int] = {

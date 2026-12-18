@@ -1,7 +1,6 @@
 package dk.darkfleet.serving
 
 import com.mongodb.client.model.Indexes
-import com.mongodb.spark.MongoSpark
 import org.apache.spark.sql.{DataFrame, SaveMode, SparkSession}
 
 /**

@@ -1,6 +1,6 @@
 package dk.darkfleet.streaming
 
-import dk.darkfleet.Ais
+import dk.darkfleet.{Ais, AisPing}
 import org.apache.spark.SparkConf
 import org.apache.spark.streaming.{Seconds, StreamingContext}
 
@@ -42,7 +42,8 @@ object DarkShipAlert {
 
     // join with a windowed "who is currently visible" set to find silent vessels
     val nowSec = System.currentTimeMillis() / 1000
-    val active = pings.window(Seconds(batchSecs * 6)).map(p => p.mmsi).distinct()
+    val active = pings.window(Seconds(batchSecs * 6)).map(p => p.mmsi)
+      .transform(_.distinct())
       .map(id => (id, true))
 
     val silent = lastSeen.cogroup(active)

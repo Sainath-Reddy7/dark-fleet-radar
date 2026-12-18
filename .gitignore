@@ -42,3 +42,5 @@ refs/
 
 # Word lock files
 ~\$*
+
+tools/vendor/
