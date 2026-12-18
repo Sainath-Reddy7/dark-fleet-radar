@@ -39,6 +39,12 @@ object App {
       }
     val alertRows = alerts.collect()
     println(s"[2/3] alerts fired: ${alertRows.size}")
+    val pw = new java.io.PrintWriter(new java.io.File(s"$output/alerts.csv"))
+    pw.println("mmsi,kind,start_ts,end_ts,metric,details")
+    alertRows.foreach(a => pw.println(
+      s"${a.mmsi},${a.kind},${a.startTs},${a.endTs},${a.metric}%.3f,${a.details.replace(',', ';')}"))
+    pw.close()
+    println(s"[2/3] alerts saved -> $output/alerts.csv")
     alertRows.take(20).sortBy(-_.metric).foreach(a =>
       println(f"  ${a.kind}%-14s mmsi=${a.mmsi}%-10d ${a.details}"))
 

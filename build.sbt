@@ -24,6 +24,16 @@ lazy val root = (project in file("."))
   .settings(
     libraryDependencies := sparkDeps,
     Compile / mainClass := Some("dk.darkfleet.App"),
-    javaOptions ++= Seq("-Xmx4g"),
+    javaOptions ++= Seq(
+      "-Xmx4g",
+      // Spark 3.5 on Java 17+/21 needs these module opens
+      "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+      "--add-opens=java.base/java.lang=ALL-UNNAMED",
+      "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+      "--add-opens=java.base/java.util=ALL-UNNAMED",
+      "--add-opens=java.base/java.net=ALL-UNNAMED",
+      // Windows local dev: load hadoop.dll from the vendored winutils
+      "-Djava.library.path=tools/vendor/hadoop/bin",
+    ),
     fork := true
   )
