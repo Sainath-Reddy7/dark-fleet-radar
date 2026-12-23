@@ -53,7 +53,7 @@ src/main/scala/   dk.darkfleet         Spark pipeline (Units 2-4)
   App.scala                            batch driver: cleaning stage, then detectors
   Ais.scala                            AIS CSV parser and the canonical row format
   ingestion/MrTemplateClean.scala      MapReduce template as RDD transformations
-  core/                                Detector hierarchy, the three detectors, ConsList
+  core/                                Detector hierarchy, the three detectors, ConsList, Tracks
   analytics/VoyageSQL.scala            window functions, port calls, star schema
   ml/SuspicionModel.scala              MLlib: LogisticRegression vs LinearSVC
   graph/TradeGraph.scala               GraphX PageRank / components / subgraph
@@ -95,7 +95,8 @@ sbt "runMain dk.darkfleet.App data/sample/ais_sample.csv out"
 mkdir -p data/days && unzip -o -j data/raw/aisdk-2025-01-15.zip -d data/days
 sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv out/day-2025-01-15"
 
-# several days at once: comma-separated input
+# several days at once: comma-separated input, and more heap
+export DFR_HEAP=6g    # default is 4g; eight days need the headroom on a 16 GB laptop
 sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv,data/days/aisdk-2025-01-16.csv out/two-days"
 
 # read the alerts the way an analyst would

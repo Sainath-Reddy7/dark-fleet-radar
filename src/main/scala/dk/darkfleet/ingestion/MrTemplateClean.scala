@@ -1,6 +1,7 @@
 package dk.darkfleet.ingestion
 
 import dk.darkfleet.Ais
+import dk.darkfleet.core.StationPartitioner
 import org.apache.spark.SparkContext
 
 /** Counts from one run of the cleaning job. */
@@ -23,10 +24,11 @@ object MrTemplateClean {
    * the data is read and cleaned exactly once.
    */
   def run(sc: SparkContext, input: String, output: String,
-          partitions: Int = 24): CleanStats = {
+          partitions: Int = 0): CleanStats = {
     val rawRows = sc.longAccumulator("raw rows")
     val rejectedRows = sc.longAccumulator("rows without a usable position")
     val cleanRows = sc.longAccumulator("clean pings")
+    val n = if (partitions > 0) partitions else sc.defaultParallelism * 4
 
     // MAP: parse + validate (the Mapper role). On the real archive about 0.5 % of
     // rows carry no position fix and are dropped here; the header line is too.
@@ -43,18 +45,19 @@ object MrTemplateClean {
     // the same second (99.2 % of them byte-identical in position); keep one.
     val deduped = parsed
       .map(p => ((p.mmsi, p.ts), p))
-      .reduceByKey((first, _) => first, partitions)
+      .reduceByKey((first, _) => first, n)
 
-    // PARTITION + REDUCE: every ping of one station to one group (a shuffle), then
-    // time-ordered inside the reducer - the secondary-sort step of the MR job.
+    // PARTITION + SORT: every ping of one station to one partition, ordered by
+    // station and time inside the shuffle. This is the secondary sort of the MR
+    // job, and it is why the job scales: the reducer streams sorted records with
+    // a flat memory footprint instead of holding a partition's groups at once
+    // (which exhausted a 4 GB heap on eight days of data). The partitioner is
+    // keyed on station id only; see StationPartitioner for why.
     val canonical = deduped
-      .map { case ((mmsi, _), p) => (mmsi, p) }
-      .groupByKey(partitions)
-      .flatMap { case (_, pings) =>
-        pings.toSeq.sortBy(_.ts).map { p =>
-          cleanRows.add(1); Ais.toCanonical(p)
-        }
-      }
+      .repartitionAndSortWithinPartitions(new StationPartitioner(n))
+      .mapPartitions(_.map { case (_, p) =>
+        cleanRows.add(1); Ais.toCanonical(p)
+      }, preservesPartitioning = true)
 
     val t0 = System.nanoTime()
     canonical.saveAsTextFile(output)

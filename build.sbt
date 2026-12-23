@@ -24,8 +24,9 @@ lazy val root = (project in file("."))
   .settings(
     libraryDependencies := sparkDeps,
     Compile / mainClass := Some("dk.darkfleet.App"),
+    // Heap of the forked run. Override with DFR_HEAP=6g for multi-day runs.
     javaOptions ++= Seq(
-      "-Xmx4g",
+      s"-Xmx${sys.env.getOrElse("DFR_HEAP", "4g")}",
       // Spark 3.5 on Java 17+/21 needs these module opens
       "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
       "--add-opens=java.base/java.lang=ALL-UNNAMED",

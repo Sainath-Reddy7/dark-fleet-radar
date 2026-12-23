@@ -44,12 +44,16 @@ object App {
       new core.DarkGapDetector(),
       new core.LoiteringDetector(portGeofences = portGeofences()),
       new core.SpeedAnomalyDetector())
+    // Secondary sort again: each ship's track arrives consecutive and sorted, and
+    // is handed to the detectors one ship at a time (see core.Tracks).
     val alerts = sc.textFile(s"$output/clean/part-*")
       .flatMap(Ais.parseClean)
       .filter(_.mobileType.startsWith("Class "))
-      .map { p => shipRows.add(1); (p.mmsi, p) }
-      .groupByKey()
-      .flatMap { case (_, pings) => detectors.flatMap(_.detect(pings.toSeq.sortBy(_.ts))) }
+      .map { p => shipRows.add(1); ((p.mmsi, p.ts), p) }
+      .repartitionAndSortWithinPartitions(
+        new core.StationPartitioner(sc.defaultParallelism * 8))
+      .mapPartitions(rows => core.Tracks.fromSorted(rows.map(_._2))
+        .flatMap(track => detectors.flatMap(_.detect(track))))
       .collect()
     println(f"[2/3] ${shipRows.value}%,d of those pings are from ships (Class A / Class B)")
 
