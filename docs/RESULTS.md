@@ -1,74 +1,144 @@
-# Milestone 1 Results — Data & Pipeline Check (Dec 2026)
+# Results so far: data and pipeline check
 
-Real numbers from the first full contact between our pipeline and the real dataset.
-All measurements: `aisdk-2025-01-15.zip` (one day, Danish straits AIS), this laptop.
+Measured on the real archive: `aisdk-2025-01-15.zip`, one day of Danish straits
+AIS. Laptop: 16 logical cores, 15.8 GB RAM, Windows, Spark 3.5.1 in local mode.
 
-## The dataset, measured (not estimated)
+Every number below comes from a script in this repository. Where to look:
 
-| Metric | Value | Note |
+| What | Script | Output |
 |---|---|---|
-| Rows in one day | **19,914,968** | our ~20 M estimate was accurate |
-| Malformed rows | 98,124 (**0.49 %**) | real dirty data - the cleaning stage has a genuine job |
-| Unique vessels | **3,888** | in a single day, in one small sea |
-| Same-second duplicate reports | **9,581,653 (48.1 %!)** | overlapping base stations - the combiner story, proven |
-| Busiest vessel | MMSI 2579999: **130,308 msgs/day** | vs median **981** = **133x skew** |
-| Single-node pass (Python, streaming) | 161 s = **123,764 rows/s** | the baseline Spark has to beat |
+| Row count, timing of a one-core pass | `scripts/first_look.py` | `data/first_look_report.json` |
+| Station types, skew, repeats, rejections | `scripts/day_profile.py` | `data/day_profile.json` |
+| Pipeline run and alerts | `sbt "runMain dk.darkfleet.App ..."` | `out/<run>/alerts.csv` |
+| Alert breakdown | `scripts/summarize_alerts.py` | printed |
 
-Source: `scripts/first_look.py`, report saved to `data/first_look_report.json`.
+## Numbers this file replaces
 
-## What these numbers prove (viva ammunition)
+The 19 December version of this file contained figures that turned out to be
+wrong once checked against the data. Do not reuse them in the report or slides.
 
-1. **Volume is real.** 19.9 M rows/day -> a week is ~140 M, a month ~600 M. The
-   handout's "fits in laptop memory" pitfall does not apply to us.
-2. **Veracity is real.** 0.49 % malformed + 48 % duplicates + "Unknown" fields.
-   Cleaning is not cosmetic: dedup alone halves the dataset.
-3. **Skew is real and extreme.** One vessel emits 133x the median message rate
-   (ferries/base-station artifacts). This is precisely why our MapReduce job
-   has a combiner and a custom MMSI partitioner - without them, one reducer
-   drowns.
-4. **The baseline exists.** 123 k rows/s single-threaded Python. Spark's
-   parallel + lazy-evaluated job gets benchmarked against this number for the
-   scale study (day -> week -> month).
+| Was written on 19 Dec | What the data shows |
+|---|---|
+| 3,888 unique vessels | **3,564 ships** (2,829 Class A, 735 Class B), plus 241 buoys, 68 base stations, 55 man-overboard devices, 8 SAR aircraft, 3 transponders: 3,939 MMSIs in all |
+| Busiest vessel 2579999, 133x skew | 2579999 is a **base station**. Among ships: busiest 70,279 messages against a median of 1,951, a **36x** skew |
+| 98,124 malformed rows | 98,124 rows with **no position fix** (AIS sends latitude 91 when there is none). All 98,124 are of this kind; none are corrupt |
+| Duplicates caused by overlapping base stations | 48 % of rows repeat a position the same station reported in the same second; 99.2 % of repeats carry an identical position. That is consistent with one transmission being received several times, but the file has no receiver ID, so the cause cannot be confirmed |
+| 357 speed alerts, top hit 169 kn | GPS jitter between reports a few seconds apart. **0 alerts** after the fix |
+| The dev sample spans about 90 seconds | It spans the **first 16 minutes** of the day (00:00:00 to 00:15:57) |
+| One day is about 5 GB of CSV | **3.63 GB** |
 
-## Format verification on real rows (assumption -> reality)
+The same corrections apply to the proposal document, which quotes "~5 GB CSV"
+and "duplicate reports from overlapping base stations".
 
-| Assumption in our parsers | Reality (2025 files) | Handling |
+## The dataset, measured
+
+| Metric | Value |
+|---|---|
+| File | 630 MB zipped, 3.63 GB CSV, 26 columns, comma-delimited with dot decimals |
+| Timestamps | 00:00:00 to 23:59:58 of 15 Jan 2025, `dd/MM/yyyy HH:mm:ss` |
+| Rows | 19,914,968 |
+| Rows with a usable position | 19,816,844 (98,124 have none) |
+| Ships | 3,564 |
+| Rows from ships | 18,334,947 (92.1 %); base stations 7.0 %; buoys 0.8 % |
+| Same-second repeats | 48.4 % of rows (measured on a 5 % MMSI sample) |
+| Repeats with an identical position | 99.2 % |
+| Busiest ship against median (Class A) | 70,279 against 1,951 messages, 36x |
+| Share of Class A rows from the busiest 10 % of ships | 43.3 % |
+
+Per-ship rows after cleaning: 10,235,191 pings in total, 9,758,930 of them from
+ships.
+
+## Timing
+
+| Job | Input | Wall time | Cores |
+|---|---|---|---|
+| Python, one pass, counting only | 19,914,968 rows | 161 s (124,000 rows/s) | 1 |
+| Python, one pass, full profile | 19,914,968 rows | 113 to 131 s | 1 |
+| Spark cleaning: parse, deduplicate, group, sort, write the clean table | 19,914,969 lines | 92 to 96 s | 16 |
+| Spark end to end: cleaning plus three detectors | 19,914,969 lines | 145 to 156 s | 16 |
+| Spark end to end on the 200,000-row dev sample | 200,001 lines | 11 s | 16 |
+
+These are not like for like. The Python passes only count; Spark also
+deduplicates, sorts, writes about 1 GB of clean table and runs three detectors,
+and it uses 16 cores to Python's one. A fair core-for-core comparison is the
+scaling study still to do: the same input on `local[1]`, `local[4]` and
+`local[*]`.
+
+## Format: what we assumed and what the file contains
+
+| Assumption in our parsers | What the 2025 file contains | How it is handled |
 |---|---|---|
-| `;` or `,` delimiter | comma | auto-detection (both parsers) |
-| decimal commas | dot decimals in 2025; commas in older archives | `replace(',', '.')` covers both |
-| dd/MM/yyyy HH:mm:ss | confirmed (`15/01/2025 00:00:00`) | explicit format parsing |
-| header line | `# Timestamp,...` 26 columns, matches DMA README | column-index parsing ignores header quirks |
-| unknown/empty fields | `Unknown`, empty ROT/draught | None-safe parsing everywhere |
+| `;` or `,` delimiter | comma | detected per line |
+| decimal commas | dot decimals in 2025 files | both parse |
+| `dd/MM/yyyy HH:mm:ss` | confirmed | explicit format |
+| header | `# Timestamp,...`, 26 columns, matching the DMA readme | rejected by the parser like any row without a position |
+| missing values | `Unknown`, empty fields | missing numerics read as absent |
+| nothing | latitude 91 means "no position fix" | rejected: 0.49 % of rows |
+| nothing | rare corrupted positions, for example one report out of 14,716 with the latitude sign flipped | kept, then flagged by the speed detector |
+| nothing | `Type of mobile` includes base stations and buoys | detectors run on Class A and Class B only |
 
-## Pipeline status
+## What the detectors found on the full day
 
-- Project **compiles cleanly** (Spark 3.5.1 / Scala 2.12 on Java 21; fixed
-  imports, `col()` usage, DStream `.transform(_.distinct())`, Mongo connector
-  10.x API, Java-21 `--add-opens`, Windows winutils).
-- **End-to-end run on real data: SUCCESS** (`sbt "runMain dk.darkfleet.App
-  data/sample/ais_sample.csv out"`, 18 s on the dev sample):
-  - 200,000 raw rows -> **104,972 clean pings** (47.5 % dropped by same-second
-    dedup - independently matching the 48.1 % duplicate rate measured by
-    first_look.py: two code paths agreeing on real data)
-  - **357 alerts fired and saved** (`out/alerts.csv`), all SPEED_ANOMALY on
-    this slice - top hit: implied 169 kn vs reported 14.4 kn
-  - zero DARK_GAP / LOITERING in this slice, as expected: the sample spans
-    ~90 seconds of one day, and those detectors need hours of track
-- **Detector refinement insight for the report:** many first-pass speed
-  anomalies are base-station handoff artifacts (the same ping heard by two
-  receivers lands with slightly different timestamps/positions). Planned
-  fix: dedup on (mmsi, ts) across receivers *before* speed computation -
-  already how the MapReduce combiner path works; the RDD path will match it.
-- Within-day dark-gap detection is limited by design: a vessel going dark at
-  23:00 reappears the next day -> **multi-day (week) download is the next
-  step**, after which DarkGapDetector runs across day boundaries.
+Three detectors ran over all 3,564 ships for one day. The counts say very
+different things about each detector, and the differences matter.
 
-## Next steps (rest of the milestone window)
+**Dark gap: 59 alerts on 57 ships.** The ship was moving, then silent for more
+than 6 hours, then seen again. Median silence 9.3 hours, longest 20.1 hours.
+26 of the 59 reappeared within 20 km of where they went silent.
 
-1. Download the week (7 daily zips, ~4 GB) -> cross-day gap detection.
-2. Load into HDFS on the course Docker cluster (`scripts/put_to_hdfs.sh`)
-   + capture fsck evidence.
-3. Run classic Java MapReduce `AisCleanJob` on the cluster vs the Spark RDD
-   version - first MR-vs-Spark timing row for the report.
-4. First aggregate outputs: dark-gap candidates over the week, top vessels by
-   dark hours.
+This is the detector the project is built around, and these are candidates, not
+findings. A ship that sails out of receiver range and comes back looks the same
+in the data as one that switched its transponder off. Some of the alerts sit in
+German waters at the edge of the Danish receiver network, where that is the
+more likely explanation. One day of data also cuts every gap off at 24 hours
+and cannot see a gap that crosses midnight; the eight-day run is next.
+
+**Loitering: 1,370 alerts on 971 ships.** Not usable yet. 971 is about a
+quarter of all ships, which is far too many to be rendezvous. Most are ships
+lying at a berth or in an anchorage that never set their status to "At
+anchor". Our port list has 15 ports, so almost every harbour counts as open
+water. The detector works as specified; what it specifies is not selective.
+It needs a complete list of ports and anchorages before its alerts mean
+anything.
+
+**Speed: 267 alerts on 95 ships.** A position jump of at least 1 km that the
+reported speed cannot explain. 39 % of these are jumps of 100 km or more, and
+most of the rest are the same kind: 91 km in 8 seconds, 70 km in 2 seconds.
+These are faulty GPS reports. A handful in the 1 to 20 km range are worth a
+look, but nothing here is evidence of spoofing on its own.
+
+Per-ship alert lists stay out of this repository. They are in `out/<run>/alerts.csv`
+on the machine that ran the job.
+
+## What changed in the code, and why
+
+| Change | Reason |
+|---|---|
+| Speed detector requires a jump of at least 1 km | Position wobble between reports 1 to 5 s apart produced 357 false alerts, including a "169 knot" alert that was 87 m in 1 s |
+| Speed detector compares against the higher of the two reported speeds | A ship moving normally while its speed field still reads 0 is not jumping; this removed 30 alerts |
+| Loitering detector restarts its segment when the ship moves | The anchor point was fixed to the ship's first ping, so a ship could only be caught if it was stationary from the start of its track |
+| Loitering detector skips segments declared "At anchor" or "Moored", and those with a silence over 30 minutes | Separate waiting ships from drifting ones |
+| The clean table carries navigational status and station type | The detectors need both, and they read the clean table rather than the raw file |
+| Detectors run on Class A and Class B only | A base station or buoy that falls silent is a receiver outage, not a dark ship |
+| Cleaning runs as one action, counted with accumulators | The previous version computed the whole job twice |
+| `put_to_hdfs.sh` uploads the extracted CSVs | Spark cannot read inside a zip, so the old script loaded data the pipeline could not use |
+
+## What is not done yet
+
+- **HDFS.** Everything so far ran on the local filesystem. Docker 29 is
+  installed on the laptop but not running. `scripts/put_to_hdfs.sh` is rewritten
+  and has not been run against a real NameNode.
+- **The classic Java MapReduce job** (`AisCleanJob`) has not been run on real
+  data, so there is no MapReduce-against-Spark comparison yet.
+- **Core-count scaling** (`local[1]` against `local[4]` against `local[*]`).
+- **Cross-day dark gaps**, once the eight-day download completes.
+- **Port and anchorage reference** for the loitering detector.
+- **Streaming, GraphX, MLlib and MongoDB** are written and compile, but have
+  not been run on real data.
+
+## Next
+
+1. Run the eight days (15 to 22 January 2025) for dark gaps that cross midnight.
+2. Scaling study on one day of data: 1, 4 and 16 cores.
+3. Start Docker, load the CSVs into HDFS, capture the paths and block report.
+4. Run `AisCleanJob` on HDFS and time it against the Spark cleaning stage.

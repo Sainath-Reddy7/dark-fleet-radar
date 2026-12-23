@@ -3,21 +3,22 @@
 **Global Maritime Intelligence & Dark-Ship Detection** — course project for
 **Big Data Analytics (22AIE312)**, Sem 6.
 
-Vessels engaged in sanctions evasion, smuggling, and illegal fishing routinely
-switch off their AIS transponders — "going dark". Dark Fleet Radar ingests
-**hundreds of millions of real vessel position signals**, reconstructs vessel
-behavior at scale, flags dark-ship events in real time, and maps the port-to-port
-trade network with graph analytics.
+Vessels engaged in sanctions evasion, smuggling, and illegal fishing sometimes
+switch off their AIS transponders — "going dark". Dark Fleet Radar is a
+pipeline that ingests public AIS archives, rebuilds each ship's track, and
+flags behaviour worth an analyst's attention: long silences, holding position
+in open water, position jumps that a ship's own speed cannot explain.
 
-> Status: scaffolding + ingestion + detectors implemented; SQL/ML/graph/streaming
-> stages wired end-to-end for the sample dataset. See [Roadmap](#roadmap).
-
----
+> Status (23 Dec 2026): the cleaning stage and the three detectors run on real
+> data — one full day (19.9 M rows) and eight days — on a laptop with Spark in
+> local mode. HDFS, the Java MapReduce job, streaming, GraphX, MLlib and
+> MongoDB are written and compile but have not been run on real data yet.
+> Measured numbers and what they mean: [docs/RESULTS.md](docs/RESULTS.md).
 
 ## Architecture (Lambda-style)
 
 ```
- BATCH:  DMA AIS zips -> HDFS -> MapReduce clean (Java MR) -> Spark RDD detectors
+ BATCH:  DMA AIS files -> HDFS -> MapReduce clean (Java MR) -> Spark RDD detectors
          -> DataFrames/Spark SQL (tracks, port calls) -> MLlib (SVM vs LR)
          -> GraphX (PageRank on trade network)              [Units 1-3, graph U4]
  SPEED:  replay server (socket) -> Spark Streaming (stateful gap watch)
@@ -26,71 +27,92 @@ trade network with graph analytics.
 ```
 
 Full diagram & stage notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-Full syllabus mapping (54/54 topics): [SYLLABUS_COVERAGE_MAP.md](SYLLABUS_COVERAGE_MAP.md)
+Syllabus mapping: [SYLLABUS_COVERAGE_MAP.md](SYLLABUS_COVERAGE_MAP.md)
 
-## Dataset (verified 2026-12-08)
+## Dataset
 
 | Fact | Value |
 |---|---|
 | Source | Danish Maritime Authority historical AIS — public S3 bucket `aisdata.ais.dk` |
-| URL pattern | daily since 2024-03: `.../2025/aisdk-2025-06-15.zip`; monthly before: `.../2024/aisdk-2024-01.zip` |
-| Size | ~0.5–0.8 GB/day zipped (≈20M+ pings/day); monthly zips 16–18 GB |
-| Format | 26-column CSV, Danish locale (`;` or `,` delimiter, **decimal commas**, `dd/MM/yyyy HH:mm:ss`) |
-| Licence / ethics | Free public vessel telemetry (mandatory AIS broadcasts under SOLAS V/19). Not personal data. Cite DMA. No raw data is committed to this repo. |
+| URL pattern | `https://s3.eu-central-1.amazonaws.com/aisdata.ais.dk/2025/aisdk-2025-01-15.zip` |
+| What is there | daily files for 1 Jan to 26 Feb 2025 (as checked in December 2026); monthly files before March 2024, back to 2006. Run `python scripts/download_ais.py --list 2025` before choosing dates |
+| Size | 15 Jan 2025: 0.63 GB zipped, 3.63 GB as CSV, 19.9 M rows. The other days measured (16 to 22 Jan) are 2.8 to 6.6 GB of CSV each |
+| Format | 26-column CSV. The 2025 files are comma-delimited with dot decimals; older files use the Danish locale (semicolons, decimal commas). Timestamps are `dd/MM/yyyy HH:mm:ss` |
+| Gotchas | latitude 91 means "no position fix" (0.49 % of rows); about 48 % of rows repeat a position the same station already reported in the same second; the file also contains base stations and buoys, not only ships |
+| Licence / ethics | Free public vessel telemetry (AIS is mandated by SOLAS V/19). Not personal data. Cite the DMA. No raw data is committed to this repo |
 
-Scale plan (course §6 "show scale"): sample = 1 day (~20M rows) → week (~140M) →
-month (~600M+), reporting input size vs runtime for each.
+Measured on 15 Jan 2025: 19,914,968 rows, 3,564 ships. See `docs/RESULTS.md`.
 
 ## Repo layout
 
 ```
 scripts/          download_ais.py, make_sample.py, put_to_hdfs.sh, replay_server.py
+                  first_look.py, day_profile.py, summarize_alerts.py   (measuring the data)
 src/main/java/    dk.darkfleet.mr      classic Hadoop MapReduce (Unit 1)
 src/main/scala/   dk.darkfleet         Spark pipeline (Units 2-4)
-  App.scala                            end-to-end batch driver
-  Ais.scala                            DMA CSV parser (decimal commas etc.)
-  ingestion/MrTemplateClean.scala      MR template as RDD transformations
-  core/                                Detector hierarchy + ConsList
+  App.scala                            batch driver: cleaning stage, then detectors
+  Ais.scala                            AIS CSV parser and the canonical row format
+  ingestion/MrTemplateClean.scala      MapReduce template as RDD transformations
+  core/                                Detector hierarchy, the three detectors, ConsList
   analytics/VoyageSQL.scala            window functions, port calls, star schema
   ml/SuspicionModel.scala              MLlib: LogisticRegression vs LinearSVC
   graph/TradeGraph.scala               GraphX PageRank / components / subgraph
   streaming/DarkShipAlert.scala        stateful DStream dark-ship alarm
   serving/MongoDossier.scala           MongoDB write + geo queries
-src/main/resources/ports.csv           Baltic port geofences + choke points
-data/                                  gitignored - raw & sample data
-docs/                                  architecture + proposal
-docs/assets/                           figures: problem map, architecture, detection-cases sheet
+src/main/resources/ports.csv           Baltic port geofences + choke points (15 ports)
+src/main/resources/log4j2.properties   Spark logs at WARN
+data/                                  gitignored - raw, extracted and sample data
+docs/                                  architecture, results, figures, the team's proposal
+tools/                                 generators for the figures and the review deck
 ```
 
 ## Quickstart
 
 ### 0. Prerequisites
-- Java 8/11, sbt 1.9+, Python 3.9+ (requests not needed; stdlib only)
+- Java 17 or 21 (tested on 21) and sbt 1.9+, Python 3.9+ (standard library only)
+- Windows only: Hadoop's `winutils.exe` and `hadoop.dll` for Hadoop 3.3.6 in
+  `tools/vendor/hadoop/bin` (`build.sbt` puts that folder on `java.library.path`)
 - For the full stack: the course Docker cluster (HDFS + YARN + Spark), MongoDB
 
-### 1. Download a sample day (~0.6 GB)
+### 1. Download a day
 ```bash
 python scripts/download_ais.py --mode sample --date 2025-01-15
 python scripts/make_sample.py --zip data/raw/aisdk-2025-01-15.zip --rows 200000
 ```
 
-### 2. Local end-to-end run (no cluster needed)
+### 2. Look at the data (one core, about two minutes each)
 ```bash
+python scripts/first_look.py  --zip data/raw/aisdk-2025-01-15.zip   # row count and timing baseline
+python scripts/day_profile.py --zip data/raw/aisdk-2025-01-15.zip   # station types, skew, repeats
+```
+
+### 3. Run the pipeline
+```bash
+# on the 200k-row dev sample: a 16-minute slice, so expect 0 alerts
 sbt "runMain dk.darkfleet.App data/sample/ais_sample.csv out"
-```
-You should see clean ping counts, then detector alerts (DARK_GAP / LOITERING /
-SPEED_ANOMALY) on the sample.
 
-### 3. Full run in the course Docker cluster
+# on a full day (Spark cannot read inside a zip, so extract first)
+mkdir -p data/days && unzip -o -j data/raw/aisdk-2025-01-15.zip -d data/days
+sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv out/day-2025-01-15"
+
+# several days at once: comma-separated input
+sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv,data/days/aisdk-2025-01-16.csv out/two-days"
+
+# read the alerts the way an analyst would
+python scripts/summarize_alerts.py out/day-2025-01-15/alerts.csv
+```
+
+The output folder holds `clean/` (the canonical table: `mmsi,ts,lat,lon,sog,nav_status,mobile_type`)
+and `alerts.csv`. Hadoop refuses to overwrite, so delete the output folder before rerunning.
+
+### 4. In the course Docker cluster (not yet run — see `docs/RESULTS.md`)
 ```bash
-bash scripts/put_to_hdfs.sh                       # HDFS paths + sizes evidence
-hadoop jar <jar> dk.darkfleet.mr.AisCleanJob /darkfleet/raw-x /darkfleet/clean
-hadoop jar <jar> dk.darkfleet.mr.AisSearchJob /darkfleet/raw-x /darkfleet/search/<mmsi> <mmsi>
-sbt package && spark-submit --class dk.darkfleet.App \
-  target/scala-2.12/*.jar /darkfleet/clean /darkfleet/out
+bash scripts/put_to_hdfs.sh          # extracted CSVs -> /darkfleet/raw, then paths, sizes, block report
+hadoop jar <jar> dk.darkfleet.mr.AisCleanJob /darkfleet/raw /darkfleet/clean
+spark-submit --master <cluster master> --class dk.darkfleet.App <jar> /darkfleet/raw /darkfleet/out/run-1
 ```
 
-### 4. Streaming demo
+### 5. Streaming demo
 ```bash
 # terminal 1
 python scripts/replay_server.py --csv data/sample/ais_sample.csv --speedup 120
@@ -98,30 +120,24 @@ python scripts/replay_server.py --csv data/sample/ais_sample.csv --speedup 120
 sbt "runMain dk.darkfleet.streaming.DarkShipAlert localhost 9999 10"
 ```
 
-### 5. MongoDB serving
-```bash
-mongod &   # or the course container
-# write alerts via MongoDossier.writeAlerts(df), then try MongoDossier.DemoQueries in mongosh
-```
-
 ## Course requirements checklist
 
-- [x] HDFS storage (scripts/put_to_hdfs.sh, fsck evidence)
-- [x] MapReduce **and** Spark
-- [x] Wide transformations (groupBy/join in RDD + SQL joins) — explain shuffle in report
-- [ ] Scale runs: sample vs week vs month with timing table *(in progress)*
-- [ ] ML: train/test split, baseline, precision/recall/AUC *(wire after features land)*
-- [ ] Spark UI screenshot with stage explanation *(capture during week run)*
-- [x] README reproduction steps (this file)
-- [x] No raw data in Git (.gitignore: data/, *.zip)
+- [ ] **HDFS storage.** `scripts/put_to_hdfs.sh` is ready; nothing has been loaded into HDFS yet
+- [ ] **MapReduce and/or Spark.** Spark: yes, on real data. The Java MapReduce job compiles but has not been run
+- [x] A wide transformation, explained: `reduceByKey` and `groupByKey` in `MrTemplateClean`
+- [ ] Scale runs with a timing table: one day measured; core-count scaling and the eight-day run to be recorded
+- [ ] ML: train/test split, baseline, precision/recall/AUC
+- [ ] Spark UI screenshot with stage explanation
+- [x] README with reproduction steps
+- [x] No raw data in Git
 
 ## Roadmap (course timeline)
 
 | Milestone | Date | Scope |
 |---|---|---|
-| Zeroth review | Dec 15–19 | proposal ✅ finalised by the team: `docs/BDA_PROJECTPROPOSAL.docx` (figures + animated GIFs embedded) |
-| Data & pipeline check | Dec 28–Jan 10 | day+week data in HDFS, MR clean + first aggregates |
-| Mid-review | Jan 25–30 | architecture, literature, preprocessing + detectors done |
+| Zeroth review | Dec 15–19 | done: `docs/BDA_PROJECTPROPOSAL.docx` |
+| Data & pipeline check | Dec 28–Jan 10 | data in HDFS, MapReduce clean, first aggregates |
+| Mid-review | Jan 25–30 | architecture, literature, preprocessing, detectors |
 | Final demo & report | Mar 1–15 | ML comparison, GraphX, streaming demo, 10–15 page report |
 
 ## Team
@@ -135,6 +151,6 @@ mongod &   # or the course container
 
 ## Citations
 
-- Danish Maritime Authority, historical AIS data (aisdata.ais.dk), accessed Dec 2026.
-- Apache Spark, Hadoop, MongoDB documentation.
-- IMO / press reporting on dark fleets for the problem statement (see docs/BDA_PROJECTPROPOSAL.docx).
+- Danish Maritime Authority, historical AIS data (aisdata.ais.dk), accessed December 2026.
+- Apache Spark, Hadoop and MongoDB documentation.
+- Literature on dark vessels and AIS gaps: see the reference list in `docs/BDA_PROJECTPROPOSAL.docx`.

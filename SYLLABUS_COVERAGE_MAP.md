@@ -2,9 +2,15 @@
 
 Project: Dark Fleet Radar — Global Maritime Intelligence & Dark-Ship Detection
 Course: Big Data Analytics (SEM 6)
-Purpose: shows where every syllabus topic is demonstrated in the project (code vs report).
+Purpose: shows where each syllabus topic is addressed in the project (code vs report).
 
-Legend: **[CODE]** = implemented in pipeline code · **[REPORT]** = covered in report/setup evidence
+Legend: **[CODE]** = there is code for it in this repository · **[REPORT]** = covered in report/setup evidence
+
+> **Read this as a plan, not a test report.** "[CODE]" means the code exists and
+> compiles. It does not mean it has been run on real data. As of 23 Dec 2026 only
+> the cleaning stage and the three detectors have; [docs/RESULTS.md](docs/RESULTS.md)
+> tracks what has actually run, and the "Where" column should be re-checked against
+> it before any row is claimed in the report or viva.
 
 ## UNIT 1 — Big Data Foundations, Hadoop & MapReduce
 
