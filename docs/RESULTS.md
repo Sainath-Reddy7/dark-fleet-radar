@@ -50,19 +50,25 @@ ships.
 
 ## Timing
 
-| Job | Input | Wall time | Cores |
-|---|---|---|---|
-| Python, one pass, counting only | 19,914,968 rows | 161 s (124,000 rows/s) | 1 |
-| Python, one pass, full profile | 19,914,968 rows | 113 to 131 s | 1 |
-| Spark cleaning: parse, deduplicate, group, sort, write the clean table | 19,914,969 lines | 92 to 96 s | 16 |
-| Spark end to end: cleaning plus three detectors | 19,914,969 lines | 145 to 156 s | 16 |
-| Spark end to end on the 200,000-row dev sample | 200,001 lines | 11 s | 16 |
+| Job | Input | Wall time | Cores | Heap |
+|---|---|---|---|---|
+| Python, one pass, counting only | 19,914,968 rows | 161 s (124,000 rows/s) | 1 | |
+| Python, one pass, full profile | 19,914,968 rows | 113 to 131 s | 1 | |
+| Spark cleaning, first design | 19,914,969 lines | 92 to 96 s | 16 | 4 GB |
+| Spark cleaning, streaming design | 19,914,969 lines | 44 to 47 s | 16 | 6 GB |
+| Spark end to end, first design | 19,914,969 lines | 145 to 156 s | 16 | 4 GB |
+| Spark end to end, streaming design | 19,914,969 lines | 59 s | 16 | 6 GB |
+| Spark end to end, dev sample, first design | 200,001 lines | 11 s | 16 | 4 GB |
 
-These are not like for like. The Python passes only count; Spark also
-deduplicates, sorts, writes about 1 GB of clean table and runs three detectors,
-and it uses 16 cores to Python's one. A fair core-for-core comparison is the
-scaling study still to do: the same input on `local[1]`, `local[4]` and
-`local[*]`.
+The first and streaming designs produce byte-identical alerts on one day (all
+1,696 compared). See "What happened when the data grew" below for the
+difference between them.
+
+These are not like for like with Python. The Python passes only count; Spark
+also deduplicates, sorts, writes about 1 GB of clean table and runs three
+detectors, and it uses 16 cores to Python's one. A fair core-for-core
+comparison is the scaling study still to do: the same input on `local[1]`,
+`local[4]` and `local[*]`.
 
 ## Format: what we assumed and what the file contains
 
@@ -121,7 +127,38 @@ on the machine that ran the job.
 | The clean table carries navigational status and station type | The detectors need both, and they read the clean table rather than the raw file |
 | Detectors run on Class A and Class B only | A base station or buoy that falls silent is a receiver outage, not a dark ship |
 | Cleaning runs as one action, counted with accumulators | The previous version computed the whole job twice |
+| Cleaning and detectors sort in the shuffle and stream the result | The first design ran out of memory on eight days; see below |
+| A partitioner keyed on station id only | Spark's default scattered each ship's pings by time; see below |
 | `put_to_hdfs.sh` uploads the extracted CSVs | Spark cannot read inside a zip, so the old script loaded data the pipeline could not use |
+
+## What happened when the data grew
+
+**Eight days exhausted the memory.** The first design fitted for one day. On
+eight days (34 GB of CSV) it ran for ten minutes and then crashed with
+`OutOfMemoryError` in the cleaning stage, inside a 4 GB heap, writing nothing.
+The cause was `groupByKey`: before sorting, it held every record of a partition
+in memory at once, for 16 partitions at the same time. The amount held grows
+with the number of days, so no fixed heap would have carried a month.
+
+**The fix: sort in the shuffle, then stream.** Both stages now use
+`repartitionAndSortWithinPartitions`: each ship's records go to one partition
+and arrive already in time order, so the job reads one ship's track at a time
+and never holds the rest. Memory no longer depends on how many days are read.
+As a side effect one day got faster: 59 s end to end instead of 145 s.
+
+**The fix introduced a bug, caught by rerunning one day.** The first version
+used Spark's `HashPartitioner`, which hashes the whole key. The key is
+(ship, timestamp), so one ship's pings were scattered across partitions by
+time. Every track was cut into pieces, and every break looked like a ship going
+silent: the one-day run reported 10,866 dark gaps instead of 59. The
+replacement, `StationPartitioner`, partitions on the ship alone. With it, the
+output is identical to the old implementation. This is the same reason the
+MapReduce job has a partitioner of its own, and it is worth a paragraph in the
+report.
+
+**Lesson for the team:** after changing how data flows, rerun a day whose
+answer is already known and compare the alerts line by line, not just the
+counts.
 
 ## What is not done yet
 
