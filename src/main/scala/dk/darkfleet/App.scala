@@ -1,54 +1,84 @@
 package dk.darkfleet
 
+import scala.io.Source
 import org.apache.spark.sql.SparkSession
 
 /**
- * Batch driver: runs the full batch pipeline end-to-end (course pitfall
- * advice: "Run an end-to-end version early, even a crude one").
+ * Batch driver: cleaning stage, then the three detectors, end to end.
  *
- * usage:
+ * The detectors read the canonical table the cleaning stage wrote, exactly as
+ * they would read /darkfleet/clean from HDFS.
+ *
+ * usage (input may be a comma-separated list of raw AIS files or an HDFS directory):
  *   sbt "runMain dk.darkfleet.App data/sample/ais_sample.csv out"
+ *   sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv out/day-2025-01-15"
+ *   sbt "runMain dk.darkfleet.App data/days/aisdk-2025-01-15.csv out/on-4-cores local[4]"
+ *
+ * The optional third argument is the Spark master. Use it for the scaling
+ * study: the same input on local[1], local[4] and local[*].
  */
 object App {
+
   def main(args: Array[String]): Unit = {
     val input  = if (args.length > 0) args(0) else "data/sample/ais_sample.csv"
     val output = if (args.length > 1) args(1) else "out"
+    val master = if (args.length > 2) args(2) else "local[*]"
 
     val spark = SparkSession.builder()
-      .master("local[*]")
+      .master(master)
       .appName("dark-fleet-radar")
       .getOrCreate()
-
-    println(s"[1/3] ingest+clean: $input")
-    val cleanCount = ingestion.MrTemplateClean.run(
-      spark.sparkContext, input, s"$output/clean")
-
-    println(s"[1/3] clean pings: $cleanCount")
-
-    println("[2/3] detectors over RDDs")
     val sc = spark.sparkContext
+    val t0 = System.nanoTime()
+
+    println(s"[1/3] cleaning: $input")
+    val stats = ingestion.MrTemplateClean.run(sc, input, s"$output/clean")
+    println(f"[1/3] ${stats.rawRows}%,d raw rows -> ${stats.cleanRows}%,d clean pings " +
+      f"(${stats.rejectedRows}%,d rejected) in ${stats.seconds}%.0f s")
+
+    println("[2/3] detectors over the clean table")
+    val shipRows = sc.longAccumulator("pings from ships")
+    // Ships only: a base station or a navigation buoy that falls silent is a
+    // receiver outage, not a dark ship.
+    val detectors: Seq[core.Detector] = Seq(
+      new core.DarkGapDetector(),
+      new core.LoiteringDetector(portGeofences = portGeofences()),
+      new core.SpeedAnomalyDetector())
     val alerts = sc.textFile(s"$output/clean/part-*")
       .flatMap(Ais.parseClean)
-      .map(p => (p.mmsi, p))
+      .filter(_.mobileType.startsWith("Class "))
+      .map { p => shipRows.add(1); (p.mmsi, p) }
       .groupByKey()
-      .flatMap { case (mmsi, ps) =>
-        val sorted = ps.toSeq.sortBy(_.ts)
-        new core.DarkGapDetector().detect(sorted) ++
-          new core.LoiteringDetector().detect(sorted) ++
-          new core.SpeedAnomalyDetector().detect(sorted)
-      }
-    val alertRows = alerts.collect()
-    println(s"[2/3] alerts fired: ${alertRows.size}")
-    val pw = new java.io.PrintWriter(new java.io.File(s"$output/alerts.csv"))
-    pw.println("mmsi,kind,start_ts,end_ts,metric,details")
-    alertRows.foreach(a => pw.println(
-      s"${a.mmsi},${a.kind},${a.startTs},${a.endTs},${a.metric}%.3f,${a.details.replace(',', ';')}"))
-    pw.close()
-    println(s"[2/3] alerts saved -> $output/alerts.csv")
-    alertRows.take(20).sortBy(-_.metric).foreach(a =>
-      println(f"  ${a.kind}%-14s mmsi=${a.mmsi}%-10d ${a.details}"))
+      .flatMap { case (_, pings) => detectors.flatMap(_.detect(pings.toSeq.sortBy(_.ts))) }
+      .collect()
+    println(f"[2/3] ${shipRows.value}%,d of those pings are from ships (Class A / Class B)")
 
-    println("[3/3] done - streaming demo: scripts/replay_server.py + DarkShipAlert")
+    val pw = new java.io.PrintWriter(s"$output/alerts.csv")
+    try {
+      pw.println("mmsi,kind,start_ts,end_ts,metric,details")
+      alerts.foreach(a => pw.println(
+        f"${a.mmsi},${a.kind},${a.startTs},${a.endTs},${a.metric}%.3f," +
+          a.details.replace(',', ';')))
+    } finally pw.close()
+    println(s"[2/3] ${alerts.length} alerts -> $output/alerts.csv")
+    for (kind <- Seq("DARK_GAP", "LOITERING", "SPEED_ANOMALY")) {
+      val ofKind = alerts.filter(_.kind == kind).sortBy(-_.metric)
+      println(f"  $kind%-14s ${ofKind.length}%,d alerts on ${ofKind.map(_.mmsi).distinct.size}%,d ships")
+      ofKind.take(8).foreach(a => println(s"      mmsi ${a.mmsi}  ${a.details}"))
+    }
+
+    println(f"[3/3] done in ${(System.nanoTime() - t0) / 1e9}%.0f s")
     spark.stop()
+  }
+
+  /** Port geofences shipped with the job: (lat, lon, radius_km) per line of ports.csv.
+    * Read strictly (toList) so nothing holding the file ends up inside a Spark closure. */
+  def portGeofences(): Seq[(Double, Double, Double)] = {
+    val src = Source.fromResource("ports.csv")
+    try src.getLines().drop(1).filter(_.trim.nonEmpty).map { line =>
+      val f = line.split(",")
+      (f(2).toDouble, f(3).toDouble, f(4).toDouble)
+    }.toList
+    finally src.close()
   }
 }

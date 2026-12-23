@@ -32,6 +32,8 @@ lazy val root = (project in file("."))
       "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
       "--add-opens=java.base/java.util=ALL-UNNAMED",
       "--add-opens=java.base/java.net=ALL-UNNAMED",
+      // lets Spark's serialization debugger report closure errors instead of crashing
+      "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
       // Windows local dev: load hadoop.dll from the vendored winutils
       "-Djava.library.path=tools/vendor/hadoop/bin",
     ),

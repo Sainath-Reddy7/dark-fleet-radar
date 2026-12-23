@@ -1,7 +1,10 @@
 package dk.darkfleet.ingestion
 
 import dk.darkfleet.Ais
-import org.apache.spark.{HashPartitioner, SparkContext}
+import org.apache.spark.SparkContext
+
+/** Counts from one run of the cleaning job. */
+final case class CleanStats(rawRows: Long, rejectedRows: Long, cleanRows: Long, seconds: Double)
 
 /**
  * Unit 2 centerpiece: the MapReduce template expressed as Spark RDD
@@ -12,36 +15,52 @@ import org.apache.spark.{HashPartitioner, SparkContext}
  */
 object MrTemplateClean {
 
-  /** raw lines -> clean canonical rows "mmsi,ts,lat,lon,sog", one per valid ping */
-  def run(sc: SparkContext, input: String, output: String, partitions: Int = 24): Long = {
-    val raw = sc.textFile(input)
+  /**
+   * Raw AIS lines -> canonical table (one row per ship per second).
+   *
+   * Nothing runs until the single action at the end: the steps below only
+   * extend the DAG (lazy evaluation). Row counts come from accumulators, so
+   * the data is read and cleaned exactly once.
+   */
+  def run(sc: SparkContext, input: String, output: String,
+          partitions: Int = 24): CleanStats = {
+    val rawRows = sc.longAccumulator("raw rows")
+    val rejectedRows = sc.longAccumulator("rows without a usable position")
+    val cleanRows = sc.longAccumulator("clean pings")
 
-    // MAP: parse + validate (the Mapper role)
-    val parsed = raw.flatMap(Ais.parse)
-    val keyed = parsed.map(p => (p.mmsi, p))
+    // MAP: parse + validate (the Mapper role). On the real archive about 0.5 % of
+    // rows carry no position fix and are dropped here; the header line is too.
+    val parsed = sc.textFile(input).flatMap { line =>
+      rawRows.add(1)
+      Ais.parse(line) match {
+        case Some(p) => Iterator.single(p)
+        case None => rejectedRows.add(1); Iterator.empty
+      }
+    }
 
-    // COMBINE: reduceByKey is Spark's map-side-combine equivalent - aggregate
-    // duplicate (mmsi, ts) pings (same report heard by several base stations)
-    val deduped = keyed
-      .groupBy { case (mmsi, p) => (mmsi, p.ts) }          // shuffle (wide transformation)
-      .map { case ((mmsi, _), group) => group.head }        // keep one report per second
+    // COMBINE: reduceByKey merges duplicates map-side, like a MapReduce combiner.
+    // About 48 % of rows repeat a position the same station already reported in
+    // the same second (99.2 % of them byte-identical in position); keep one.
+    val deduped = parsed
+      .map(p => ((p.mmsi, p.ts), p))
+      .reduceByKey((first, _) => first, partitions)
 
-    // PARTITION: all pings of a vessel together before per-vessel work
-    val byVessel = deduped
-      .map { case (_, p) => (p.mmsi, p) }
-      .partitionBy(new HashPartitioner(partitions))         // custom partitioning point
+    // PARTITION + REDUCE: every ping of one station to one group (a shuffle), then
+    // time-ordered inside the reducer - the secondary-sort step of the MR job.
+    val canonical = deduped
+      .map { case ((mmsi, _), p) => (mmsi, p) }
+      .groupByKey(partitions)
+      .flatMap { case (_, pings) =>
+        pings.toSeq.sortBy(_.ts).map { p =>
+          cleanRows.add(1); Ais.toCanonical(p)
+        }
+      }
 
-    // REDUCE: per-vessel time ordering via sortByKey (secondary-sort equivalent)
-    val canonical = byVessel
-      .sortByKey(numPartitions = partitions)
-      .map { case (_, p) => s"${p.mmsi},${p.ts},${p.lat},${p.lon},${formattableSog(p.sog)}" }
-
+    val t0 = System.nanoTime()
     canonical.saveAsTextFile(output)
-    canonical.count()
+    CleanStats(rawRows.value, rejectedRows.value, cleanRows.value,
+      (System.nanoTime() - t0) / 1e9)
   }
-
-  private def formattableSog(sog: Double): String =
-    if (sog.isNaN) "" else f"$sog%.3f"
 
   // ---- report demos (call from spark-shell, screenshot for the report) ----
 
