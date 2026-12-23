@@ -38,7 +38,7 @@ and "duplicate reports from overlapping base stations".
 | Timestamps | 00:00:00 to 23:59:58 of 15 Jan 2025, `dd/MM/yyyy HH:mm:ss` |
 | Rows | 19,914,968 |
 | Rows with a usable position | 19,816,844 (98,124 have none) |
-| Ships | 3,564 |
+| Ships | 3,564 sent messages; 3,526 of them at least once with a usable position |
 | Rows from ships | 18,334,947 (92.1 %); base stations 7.0 %; buoys 0.8 % |
 | Same-second repeats | 48.4 % of rows (measured on a 5 % MMSI sample) |
 | Repeats with an identical position | 99.2 % |
@@ -58,6 +58,7 @@ ships.
 | Spark cleaning, streaming design | 19,914,969 lines | 44 to 47 s | 16 | 6 GB |
 | Spark end to end, first design | 19,914,969 lines | 145 to 156 s | 16 | 4 GB |
 | Spark end to end, streaming design | 19,914,969 lines | 59 s | 16 | 6 GB |
+| Spark end to end, streaming design, eight days | 186,952,731 lines | 647 s | 16 | 6 GB |
 | Spark end to end, dev sample, first design | 200,001 lines | 11 s | 16 | 4 GB |
 
 The first and streaming designs produce byte-identical alerts on one day (all
@@ -116,6 +117,56 @@ look, but nothing here is evidence of spoofing on its own.
 Per-ship alert lists stay out of this repository. They are in `out/<run>/alerts.csv`
 on the machine that ran the job.
 
+## Eight days (15 to 22 January 2025)
+
+186,952,731 raw rows (34 GB of CSV) became 84,466,230 clean pings, 80,204,421 of
+them from 7,923 ships: 6,509 Class A and 1,414 Class B.
+
+**It runs at this scale now.** 537 s of cleaning and 647 s end to end. One day
+takes 59 s, so 9.4 times the rows took 11.0 times the time: cost grows in
+proportion to the data, with no sign of the wall the first design hit.
+
+**Dark gaps: 2,503 on 1,729 ships**, now including silences that cross midnight.
+Median silence 19.5 hours; 803 under 12 hours, 673 from 12 to 24 hours, 863 from
+one to three days, 164 over three days. Half reappeared within 20 km of where
+they went silent.
+
+Tightening the test shrinks the list but does not make it small:
+
+| Silence of at least | Reappeared | Gaps | Ships | Ships with two or more |
+|---|---|---|---|---|
+| 6 h | anywhere | 2,503 | 1,729 | 526 |
+| 6 h | within 20 km | 1,265 | 894 | 249 |
+| 12 h | within 20 km | 801 | 628 | 136 |
+| 24 h | within 20 km | 397 | 370 | 23 |
+| 24 h | within 5 km | 248 | 235 | 13 |
+
+**The finding that matters: a quarter of all commercial ships look like this.**
+2,391 of the gaps (95 %) come from Class A ships, and 1,652 of the 6,509 Class A
+ships (25 %) have at least one. Only 77 of 1,414 Class B ships (5 %) do. A
+quarter of commercial traffic is far too many to be ships switching their
+transponders off.
+
+The likelier explanation is receiver coverage. The archive records where a ship
+was *heard*, not where it *could* have been heard. A ship that enters a harbour,
+a river or another country's waters and comes back out vanishes and reappears
+exactly as a dark ship does. The one-day candidates included ships in the Elbe,
+outside the Danish receiver network.
+
+So the detector is doing what it was specified to do, and the specification is
+not yet enough to separate the two cases. What is missing is a map of where
+reception is reliable. That can be built from the data itself: count how many
+different ships are heard in each cell of a grid each day. A ship that falls
+silent inside a well-heard cell is worth far more attention than one at the
+fringe. That is the next piece of work on the detector.
+
+**Loitering: 8,024 on 2,229 ships.** Same problem as on one day; the detector
+is not selective without a complete port and anchorage list.
+
+**Speed: 3,271 on 701 ships.** 38 % are jumps of 100 km or more: faulty GPS
+reports, as on one day. 423 ships jumped once, 186 two to four times, 92 five
+times or more.
+
 ## What changed in the code, and why
 
 | Change | Reason |
@@ -162,20 +213,22 @@ counts.
 
 ## What is not done yet
 
+- **A reception-coverage map**, so that a silence inside a well-covered area
+  can be ranked above one at the fringe. Without it the dark-gap list cannot
+  separate a ship that switched off from one that was simply not received.
 - **HDFS.** Everything so far ran on the local filesystem. Docker 29 is
   installed on the laptop but not running. `scripts/put_to_hdfs.sh` is rewritten
   and has not been run against a real NameNode.
 - **The classic Java MapReduce job** (`AisCleanJob`) has not been run on real
   data, so there is no MapReduce-against-Spark comparison yet.
 - **Core-count scaling** (`local[1]` against `local[4]` against `local[*]`).
-- **Cross-day dark gaps**, once the eight-day download completes.
 - **Port and anchorage reference** for the loitering detector.
 - **Streaming, GraphX, MLlib and MongoDB** are written and compile, but have
   not been run on real data.
 
 ## Next
 
-1. Run the eight days (15 to 22 January 2025) for dark gaps that cross midnight.
-2. Scaling study on one day of data: 1, 4 and 16 cores.
+1. Build the reception-coverage grid and use it to rank dark gaps.
+2. Scaling study on one day of data: 1, 4 and 16 cores (`scripts/scaling_study.sh`).
 3. Start Docker, load the CSVs into HDFS, capture the paths and block report.
 4. Run `AisCleanJob` on HDFS and time it against the Spark cleaning stage.

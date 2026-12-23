@@ -10,10 +10,13 @@ flags behaviour worth an analyst's attention: long silences, holding position
 in open water, position jumps that a ship's own speed cannot explain.
 
 > Status (23 Dec 2026): the cleaning stage and the three detectors run on real
-> data — one full day (19.9 M rows) and eight days — on a laptop with Spark in
-> local mode. HDFS, the Java MapReduce job, streaming, GraphX, MLlib and
-> MongoDB are written and compile but have not been run on real data yet.
-> Measured numbers and what they mean: [docs/RESULTS.md](docs/RESULTS.md).
+> data — one full day (19.9 M rows in 59 s) and eight days (187 M rows in 11
+> minutes) — on a laptop with Spark in local mode. The dark-gap list is not yet
+> selective: a quarter of all commercial ships show a silence of six hours or
+> more in eight days, mostly because of uneven receiver coverage. HDFS, the Java
+> MapReduce job, streaming, GraphX, MLlib and MongoDB are written and compile but
+> have not been run on real data yet. Measured numbers and what they mean:
+> [docs/RESULTS.md](docs/RESULTS.md).
 
 ## Architecture (Lambda-style)
 
@@ -36,7 +39,7 @@ Syllabus mapping: [SYLLABUS_COVERAGE_MAP.md](SYLLABUS_COVERAGE_MAP.md)
 | Source | Danish Maritime Authority historical AIS — public S3 bucket `aisdata.ais.dk` |
 | URL pattern | `https://s3.eu-central-1.amazonaws.com/aisdata.ais.dk/2025/aisdk-2025-01-15.zip` |
 | What is there | daily files for 1 Jan to 26 Feb 2025 (as checked in December 2026); monthly files before March 2024, back to 2006. Run `python scripts/download_ais.py --list 2025` before choosing dates |
-| Size | 15 Jan 2025: 0.63 GB zipped, 3.63 GB as CSV, 19.9 M rows. The other days measured (16 to 22 Jan) are 2.8 to 6.6 GB of CSV each |
+| Size | 15 Jan 2025: 0.63 GB zipped, 3.63 GB as CSV, 19.9 M rows. The 16 to 22 Jan files are 2.8 to 6.6 GB of CSV each; all eight days together are 186,952,731 rows |
 | Format | 26-column CSV. The 2025 files are comma-delimited with dot decimals; older files use the Danish locale (semicolons, decimal commas). Timestamps are `dd/MM/yyyy HH:mm:ss` |
 | Gotchas | latitude 91 means "no position fix" (0.49 % of rows); about 48 % of rows repeat a position the same station already reported in the same second; the file also contains base stations and buoys, not only ships |
 | Licence / ethics | Free public vessel telemetry (AIS is mandated by SOLAS V/19). Not personal data. Cite the DMA. No raw data is committed to this repo |
@@ -126,7 +129,7 @@ sbt "runMain dk.darkfleet.streaming.DarkShipAlert localhost 9999 10"
 - [ ] **HDFS storage.** `scripts/put_to_hdfs.sh` is ready; nothing has been loaded into HDFS yet
 - [ ] **MapReduce and/or Spark.** Spark: yes, on real data. The Java MapReduce job compiles but has not been run
 - [x] A wide transformation, explained: `reduceByKey` and `groupByKey` in `MrTemplateClean`
-- [ ] Scale runs with a timing table: one day measured; core-count scaling and the eight-day run to be recorded
+- [ ] Scale runs with a timing table: one day and eight days measured; core-count scaling (`scripts/scaling_study.sh`) still to run
 - [ ] ML: train/test split, baseline, precision/recall/AUC
 - [ ] Spark UI screenshot with stage explanation
 - [x] README with reproduction steps

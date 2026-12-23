@@ -38,6 +38,7 @@ object App {
 
     println("[2/3] detectors over the clean table")
     val shipRows = sc.longAccumulator("pings from ships")
+    val shipsSeen = sc.longAccumulator("ships")     // one track per ship: see core.Tracks
     // Ships only: a base station or a navigation buoy that falls silent is a
     // receiver outage, not a dark ship.
     val detectors: Seq[core.Detector] = Seq(
@@ -45,30 +46,40 @@ object App {
       new core.LoiteringDetector(portGeofences = portGeofences()),
       new core.SpeedAnomalyDetector())
     // Secondary sort again: each ship's track arrives consecutive and sorted, and
-    // is handed to the detectors one ship at a time (see core.Tracks).
-    val alerts = sc.textFile(s"$output/clean/part-*")
+    // is handed to the detectors one ship at a time (see core.Tracks). Each alert
+    // keeps its ship's AIS class: Class B sets are not required to be switched on,
+    // so a silent Class B ship means something different from a silent Class A one.
+    val typed = sc.textFile(s"$output/clean/part-*")
       .flatMap(Ais.parseClean)
       .filter(_.mobileType.startsWith("Class "))
       .map { p => shipRows.add(1); ((p.mmsi, p.ts), p) }
       .repartitionAndSortWithinPartitions(
         new core.StationPartitioner(sc.defaultParallelism * 8))
-      .mapPartitions(rows => core.Tracks.fromSorted(rows.map(_._2))
-        .flatMap(track => detectors.flatMap(_.detect(track))))
+      .mapPartitions { rows =>
+        val tracks = core.Tracks.fromSorted(rows.map(_._2)).map { track =>
+          shipsSeen.add(1); track
+        }
+        tracks.flatMap(track => detectors.flatMap(_.detect(track))
+          .map(alert => (alert, track.head.mobileType)))
+      }
       .collect()
-    println(f"[2/3] ${shipRows.value}%,d of those pings are from ships (Class A / Class B)")
+    val alerts = typed.map(_._1)
+    println(f"[2/3] ${shipRows.value}%,d pings from ${shipsSeen.value}%,d ships (Class A / Class B)")
 
     val pw = new java.io.PrintWriter(s"$output/alerts.csv")
     try {
-      pw.println("mmsi,kind,start_ts,end_ts,metric,details")
-      alerts.foreach(a => pw.println(
-        f"${a.mmsi},${a.kind},${a.startTs},${a.endTs},${a.metric}%.3f," +
-          a.details.replace(',', ';')))
+      pw.println("mmsi,kind,start_ts,end_ts,metric,mobile_type,details")
+      typed.foreach { case (a, mobileType) => pw.println(
+        f"${a.mmsi},${a.kind},${a.startTs},${a.endTs},${a.metric}%.3f,$mobileType," +
+          a.details.replace(',', ';')) }
     } finally pw.close()
     println(s"[2/3] ${alerts.length} alerts -> $output/alerts.csv")
     for (kind <- Seq("DARK_GAP", "LOITERING", "SPEED_ANOMALY")) {
-      val ofKind = alerts.filter(_.kind == kind).sortBy(-_.metric)
-      println(f"  $kind%-14s ${ofKind.length}%,d alerts on ${ofKind.map(_.mmsi).distinct.size}%,d ships")
-      ofKind.take(8).foreach(a => println(s"      mmsi ${a.mmsi}  ${a.details}"))
+      val ofKind = typed.filter(_._1.kind == kind).sortBy(-_._1.metric)
+      val classA = ofKind.count(_._2.startsWith("Class A"))
+      println(f"  $kind%-14s ${ofKind.length}%,d alerts on ${ofKind.map(_._1.mmsi).distinct.size}%,d ships " +
+        f"($classA%,d of the alerts from Class A ships)")
+      ofKind.take(8).foreach { case (a, _) => println(s"      mmsi ${a.mmsi}  ${a.details}") }
     }
 
     println(f"[3/3] done in ${(System.nanoTime() - t0) / 1e9}%.0f s")
